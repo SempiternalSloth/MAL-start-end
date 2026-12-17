@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MAL Start/End Date Checker</title>
+<style>
+body { background: #151515; color: #ddd; font-family: 'Segoe UI', sans-serif; display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; margin: 0; padding: 20px; box-sizing: border-box; }
+.container { width: 100%; max-width: 1100px; border: 1px solid #444; padding: 24px; box-sizing: border-box; }
+h2 { margin: 0 0 20px; font-size: 20px; font-weight: normal; }
+a { color: #aaa; }
+a:hover { color: #fff; }
+
+button, select, input { font-family: inherit; font-size: 14px; border-radius: 0; color-scheme: dark; }
+button { background: #2a2a2a; color: #ddd; border: 1px solid #555; padding: 8px 14px; cursor: pointer; }
+button:hover { background: #3a3a3a; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button.primary { background: #eee; color: #000; border-color: #eee; font-weight: bold; }
+button.primary:hover { background: #fff; }
+select, input[type=number], input[type=date] { background: #2a2a2a; color: #ddd; border: 1px solid #555; padding: 6px 8px; width: 100%; box-sizing: border-box; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, .item:focus-visible { outline: 1px solid #fff; outline-offset: 2px; }
+input[type=checkbox] { accent-color: #ccc; margin: 0; }
+
+.label { display: block; font-size: 12px; color: #999; margin-bottom: 6px; }
+.group { margin-bottom: 14px; }
+.group label.chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-right: 16px; cursor: pointer; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 0 32px; }
+.toolbar select { width: auto; min-width: 220px; }
+
+#session { display: flex; justify-content: space-between; font-size: 12px; color: #999; margin: 0 0 16px; }
+#session a { color: #999; }
+
+.tabs { display: flex; gap: 10px; margin-bottom: 16px; }
+.tabs button[aria-selected=true] { background: #eee; color: #000; border-color: #eee; font-weight: bold; }
+
+.cols { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 16px; align-items: start; }
+@media (max-width: 820px) { .cols { grid-template-columns: 1fr; } }
+
+#count { font-size: 12px; color: #999; margin-bottom: 6px; }
+#results { border: 1px solid #444; max-height: 75vh; overflow-y: auto; }
+.item { padding: 8px 10px; border-bottom: 1px solid #333; cursor: pointer; }
+.item:last-child { border-bottom: 0; }
+.item:hover { background: #1d1d1d; }
+.item.sel { background: #2a2a2a; border-left: 3px solid #eee; padding-left: 7px; }
+.title { font-size: 13px; color: #eee; overflow-wrap: anywhere; }
+.sub { font-size: 12px; color: #aaa; margin-top: 3px; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.miss { color: #fff; font-weight: bold; }
+.empty { padding: 10px; font-size: 12px; color: #999; }
+
+#detail { border: 1px solid #444; padding: 14px; min-height: 120px; }
+.dtitle { display: block; font-size: 15px; color: #eee; margin-bottom: 12px; overflow-wrap: anywhere; }
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.form label { font-size: 12px; color: #999; }
+.form label > :last-child { margin-top: 4px; display: block; }
+.actions { display: flex; align-items: center; gap: 14px; font-size: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+#saveMsg { color: #ddd; }
+#hist { width: 100%; height: 400px; border: 1px solid #444; background: #fff; display: block; }
+.hint { font-size: 12px; color: #999; margin-top: 4px; }
+
+.note { font-size: 12px; color: #999; margin: 16px 0 0; }
+#error { border: 1px solid #555; padding: 10px; font-size: 13px; font-weight: bold; color: #eee; margin-bottom: 16px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h2>MAL Start/End Date Checker</h2>
+
+  <div id="error" hidden></div>
+
+  <div id="login" hidden>
+    <button class="primary" id="loginBtn">Log in with MyAnimeList</button>
+  </div>
+
+  <div id="app" hidden>
+    <div id="session">
+      <span id="who"></span>
+      <a href="#" id="logoutBtn">Log out</a>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-anime" aria-selected="true" data-type="anime">Anime</button>
+      <button role="tab" id="tab-manga" aria-selected="false" data-type="manga">Manga</button>
+    </div>
+
+    <div class="toolbar">
+      <div class="group" id="statusBox"><div class="label">Include statuses</div></div>
+      <div class="group">
+        <div class="label">Filter</div>
+        <label class="chk"><input type="checkbox" id="hideDone" checked> Hide entries with a start and end date</label>
+      </div>
+      <div class="group">
+        <label class="label" for="sortBy">Sort by</label>
+        <select id="sortBy">
+          <option value="start_noend">Start date but no end date first</option>
+          <option value="end_nostart">End date but no start date first</option>
+          <option value="both_missing">No dates at all first</option>
+          <option value="updated">Recently updated first</option>
+          <option value="title">Title A to Z</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="cols">
+      <div>
+        <div id="count" aria-live="polite"></div>
+        <div id="results"></div>
+      </div>
+
+      <div id="detail">
+        <div id="detailEmpty" class="empty">Select an entry to edit it and see its edit history.</div>
+        <div id="editor" hidden>
+          <a id="dTitle" class="dtitle" target="_blank" rel="noopener"></a>
+          <div class="form">
+            <label>Status <select id="fStatus"></select></label>
+            <label>Score <select id="fScore"></select></label>
+            <label><span id="fProgLabel"></span> <input type="number" id="fProg" min="0"></label>
+            <label id="fVolWrap">Volumes read <input type="number" id="fVol" min="0"></label>
+            <label>Start date <input type="date" id="fStart"></label>
+            <label>Finish date <input type="date" id="fEnd"></label>
+          </div>
+          <div class="actions">
+            <button class="primary" id="saveBtn">Save entry</button>
+            <span id="saveMsg" aria-live="polite"></span>
+            <a id="editLink" target="_blank" rel="noopener">Edit on MAL</a>
+          </div>
+          <div class="label">Edit history</div>
+          <iframe id="hist" title="Edit history"></iframe>
+          <div class="hint">Blank or asking you to log in? <a id="histLink" target="_blank" rel="noopener">Open in a new tab</a>.</div>
+        </div>
+      </div>
+    </div>
+
+    <p class="note">Only the fields you change are sent, one entry at a time. Dates can be set here but not cleared. Use Edit on MAL to clear one.</p>
+  </div>
+</div>
+
+<script>
+/* ---- Configuration (reused from MangaBaka-MAL-Sync) ---- */
+const CFG = {
+  CLIENT_ID: 'b8dd7bad6b617b069d311f9efcd3b103',
+  PROXY: 'https://mal-mb-cors.spinoyllau-cloudflare.workers.dev/?url=',
+  HISTORY_URL: {
+    anime: 'https://myanimelist.net/ajaxtb.php?keepThis=true&detailedaid={id}',
+    manga: 'https://myanimelist.net/ajaxtb.php?keepThis=true&detailedmid={id}'
+  }
+};
+const REDIRECT = location.origin + location.pathname; // must match the redirect URL registered in your MAL app
+const POPUP_NAME = 'mal_dates_popup';
+
+const STATUSES = {
+  anime: [['watching','Watching'],['completed','Completed'],['on_hold','On hold'],['dropped','Dropped'],['plan_to_watch','Plan to watch']],
+  manga: [['reading','Reading'],['completed','Completed'],['on_hold','On hold'],['dropped','Dropped'],['plan_to_read','Plan to read']]
+};
+const DEFAULT_OFF = new Set(['plan_to_watch','plan_to_read']);
+const $ = id => document.getElementById(id);
+const state = { type:'anime', user:'', data:{}, checked:{anime:new Set(), manga:new Set()}, sel:null };
+for (const t of ['anime','manga']) STATUSES[t].forEach(([k]) => { if (!DEFAULT_OFF.has(k)) state.checked[t].add(k); });
+let orig = {};
+
+function showError(msg){ const e = $('error'); e.textContent = msg; e.hidden = !msg; }
+function rand(n){
+  const c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+  return Array.from(crypto.getRandomValues(new Uint8Array(n)), b => c[b % c.length]).join('');
+}
+
+/* ---- Token storage and proxy ---- */
+const store = {
+  token(){
+    const t = localStorage.getItem('maldates_token'), x = +localStorage.getItem('maldates_expiry') || 0;
+    return t && Date.now() < x ? t : null;
+  },
+  save(t, secs){
+    localStorage.setItem('maldates_token', t);
+    localStorage.setItem('maldates_expiry', Date.now() + ((secs || 3600) - 60) * 1000);
+  },
+  clear(){ ['maldates_token','maldates_expiry'].forEach(k => localStorage.removeItem(k)); }
+};
+const proxyFetch = (url, opts = {}) => fetch(CFG.PROXY + encodeURIComponent(url), opts);
+
+/* ---- OAuth (popup + PKCE "plain", as in the sync tool) ---- */
+$('loginBtn').onclick = () => {
+  const popup = window.open('', POPUP_NAME, 'width=520,height=720');
+  const verifier = rand(128);
+  localStorage.setItem('maldates_verifier', verifier);
+  localStorage.setItem('maldates_pending', '1');
+  const u = new URL('https://myanimelist.net/v1/oauth2/authorize');
+  u.searchParams.set('response_type', 'code');
+  u.searchParams.set('client_id', CFG.CLIENT_ID);
+  u.searchParams.set('code_challenge', verifier);
+  u.searchParams.set('code_challenge_method', 'plain');
+  u.searchParams.set('redirect_uri', REDIRECT);
+  if (popup) popup.location.href = u.toString(); else location.href = u.toString();
+};
+$('logoutBtn').onclick = e => { e.preventDefault(); store.clear(); location.href = REDIRECT; };
+
+async function exchange(code, isPopup){
+  const verifier = localStorage.getItem('maldates_verifier');
+  localStorage.removeItem('maldates_pending');
+  const res = await proxyFetch('https://myanimelist.net/v1/oauth2/token', {
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({
+      client_id:CFG.CLIENT_ID, grant_type:'authorization_code', code,
+      code_verifier:verifier, redirect_uri:REDIRECT
+    })
+  });
+  const d = await res.json();
+  if (!d.access_token) throw new Error('Token exchange failed. Check the redirect URL registered in your MAL app.');
+  history.replaceState({}, document.title, REDIRECT);
+  localStorage.removeItem('maldates_verifier');
+  store.save(d.access_token, d.expires_in);
+  if (isPopup) setTimeout(() => window.close(), 500);
+}
+
+async function api(url, opts = {}){
+  const res = await proxyFetch(url, { ...opts, headers:{ Authorization:'Bearer ' + store.token(), ...(opts.headers || {}) } });
+  if (res.status === 401){ store.clear(); throw new Error('Session expired. Please log in again.'); }
+  if (!res.ok){
+    const j = await res.json().catch(() => ({}));
+    throw new Error(j.message || j.error || 'MAL request failed (' + res.status + ').');
+  }
+  return res.json();
+}
+
+async function fetchAll(type){
+  const totals = type === 'anime' ? 'num_episodes' : 'num_chapters,num_volumes';
+  const fields = encodeURIComponent(totals + ',list_status{start_date,finish_date}');
+  const out = [];
+  for (let offset = 0; ; offset += 1000){
+    const j = await api(`https://api.myanimelist.net/v2/users/@me/${type}list?limit=1000&offset=${offset}&nsfw=1&fields=${fields}`);
+    out.push(...j.data);
+    if (j.data.length < 1000) break;
+  }
+  return out;
+}
+
+/* ---- List: filter and sort ---- */
+const hasBoth = e => e.list_status.start_date && e.list_status.finish_date;
+const RANK = {
+  start_noend: e => (e.list_status.start_date && !e.list_status.finish_date) ? 0 : 1,
+  end_nostart: e => (!e.list_status.start_date && e.list_status.finish_date) ? 0 : 1,
+  both_missing: e => (!e.list_status.start_date && !e.list_status.finish_date) ? 0 : 1,
+  title: () => 0
+};
+function compare(mode){
+  return (a, b) => {
+    if (mode === 'updated'){
+      const d = (b.list_status.updated_at || '').localeCompare(a.list_status.updated_at || '');
+      if (d) return d;
+    } else {
+      const d = RANK[mode](a) - RANK[mode](b);
+      if (d) return d;
+    }
+    return a.node.title.localeCompare(b.node.title);
+  };
+}
+
+function buildStatusBox(){
+  const box = $('statusBox');
+  box.querySelectorAll('label').forEach(l => l.remove());
+  STATUSES[state.type].forEach(([k, label]) => {
+    const l = document.createElement('label'), i = document.createElement('input');
+    l.className = 'chk'; i.type = 'checkbox'; i.checked = state.checked[state.type].has(k);
+    i.onchange = () => { i.checked ? state.checked[state.type].add(k) : state.checked[state.type].delete(k); renderList(); };
+    l.append(i, label); box.append(l);
+  });
+}
+
+function span(text, cls){ const s = document.createElement('span'); s.textContent = text; if (cls) s.className = cls; return s; }
+
+function renderList(){
+  const list = state.data[state.type] || [], hide = $('hideDone').checked;
+  const rows = list.filter(e => state.checked[state.type].has(e.list_status.status) && !(hide && hasBoth(e)))
+    .sort(compare($('sortBy').value));
+  $('count').textContent = rows.length + ' of ' + list.length + ' ' + state.type + ' entries shown';
+  const box = $('results'); box.replaceChildren();
+  if (!rows.length){ const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Nothing to show with these filters.'; box.append(d); return; }
+  for (const e of rows){
+    const l = e.list_status, item = document.createElement('div');
+    item.className = 'item'; item.tabIndex = 0; item.setAttribute('role', 'button');
+    if (state.sel && state.sel.type === state.type && state.sel.id === e.node.id) item.classList.add('sel');
+    const title = document.createElement('div'); title.className = 'title'; title.textContent = e.node.title;
+    const sub = document.createElement('div'); sub.className = 'sub';
+    const st = STATUSES[state.type].find(([k]) => k === l.status);
+    sub.append(
+      span(st ? st[1] : l.status),
+      span('Start: ' + (l.start_date || 'none'), l.start_date ? '' : 'miss'),
+      span('End: ' + (l.finish_date || 'none'), l.finish_date ? '' : 'miss')
+    );
+    item.append(title, sub);
+    item.onclick = () => openEntry(e);
+    item.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); openEntry(e); } };
+    box.append(item);
+  }
+}
+
+/* ---- Editor ---- */
+const okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : '';
+const currentEntry = () => state.sel && (state.data[state.sel.type] || []).find(e => e.node.id === state.sel.id);
+const setMsg = m => { $('saveMsg').textContent = m; };
+
+function openEntry(e){
+  state.sel = { type: state.type, id: e.node.id };
+  fillEditor(e, true);
+  renderList();
+}
+
+function fillEditor(e, loadHist){
+  const t = state.sel.type, l = e.list_status, id = e.node.id;
+  $('detailEmpty').hidden = true; $('editor').hidden = false;
+  $('dTitle').textContent = e.node.title; $('dTitle').href = `https://myanimelist.net/${t}/${id}`;
+  $('editLink').href = `https://myanimelist.net/ownlist/${t}/${id}/edit`;
+
+  const fs = $('fStatus'); fs.replaceChildren();
+  STATUSES[t].forEach(([k, label]) => { const o = document.createElement('option'); o.value = k; o.textContent = label; fs.append(o); });
+  const sc = $('fScore'); sc.replaceChildren();
+  for (let n = 10; n >= 0; n--){ const o = document.createElement('option'); o.value = n; o.textContent = n ? String(n) : 'No score'; sc.append(o); }
+
+  orig = {
+    status: l.status || '', score: String(l.score || 0),
+    prog: String(t === 'anime' ? l.num_episodes_watched || 0 : l.num_chapters_read || 0),
+    vol: String(l.num_volumes_read || 0), start: okDate(l.start_date), end: okDate(l.finish_date)
+  };
+  fs.value = orig.status; sc.value = orig.score; $('fProg').value = orig.prog; $('fVol').value = orig.vol;
+  $('fStart').value = orig.start; $('fEnd').value = orig.end;
+  $('fProgLabel').textContent = t === 'anime' ? 'Episodes watched' : 'Chapters read';
+  const max = t === 'anime' ? e.node.num_episodes : e.node.num_chapters;
+  if (max > 0) $('fProg').max = max; else $('fProg').removeAttribute('max');
+  $('fVolWrap').hidden = t === 'anime';
+  setMsg('');
+
+  if (loadHist){
+    const url = CFG.HISTORY_URL[t].replace('{id}', id);
+    $('hist').src = url; $('histLink').href = url;
+  } else {
+    $('hist').src = $('hist').src; // reload so the new change shows up
+  }
+}
+
+$('saveBtn').onclick = async () => {
+  const e = currentEntry(); if (!e) return;
+  const t = state.sel.type, body = new URLSearchParams();
+  const cur = { status:$('fStatus').value, score:$('fScore').value, prog:$('fProg').value, vol:$('fVol').value, start:$('fStart').value, end:$('fEnd').value };
+  const keys = { status:'status', score:'score', prog: t === 'anime' ? 'num_watched_episodes' : 'num_chapters_read', vol:'num_volumes_read', start:'start_date', end:'finish_date' };
+  for (const k in cur){
+    if (k === 'vol' && t === 'anime') continue;
+    if (cur[k] !== '' && cur[k] !== orig[k]) body.set(keys[k], cur[k]);
+  }
+  if (!body.toString()){ setMsg('No changes to send.'); return; }
+  $('saveBtn').disabled = true; setMsg('Saving…');
+  try {
+    const upd = await api(`https://api.myanimelist.net/v2/${t}/${e.node.id}/my_list_status`, {
+      method:'PUT', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body
+    });
+    Object.assign(e.list_status, upd);
+    if (body.has('start_date')) e.list_status.start_date = body.get('start_date');
+    if (body.has('finish_date')) e.list_status.finish_date = body.get('finish_date');
+    fillEditor(e, false); renderList(); setMsg('Saved.');
+  } catch (err){ setMsg('Not saved: ' + err.message); }
+  finally { $('saveBtn').disabled = false; }
+};
+
+/* ---- Wiring ---- */
+async function load(type){
+  $('count').textContent = 'Loading ' + type + ' list…';
+  if (!state.data[type]) state.data[type] = await fetchAll(type);
+  renderList();
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
+  state.type = b.dataset.type; state.sel = null;
+  document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
+  $('editor').hidden = true; $('detailEmpty').hidden = false; $('hist').src = 'about:blank';
+  buildStatusBox();
+  try { await load(state.type); } catch (e){ showError(e.message); }
+});
+$('hideDone').onchange = $('sortBy').onchange = renderList;
+
+/* ---- Start-up ---- */
+async function start(){
+  try {
+    showError('');
+    if (!store.token()){ $('login').hidden = false; $('app').hidden = true; return; }
+    $('login').hidden = true;
+    const me = await api('https://api.myanimelist.net/v2/users/@me');
+    state.user = me.name; $('who').textContent = 'Signed in as ' + me.name;
+    $('app').hidden = false; buildStatusBox(); await load(state.type);
+  } catch (e){ showError(e.message); if (!store.token()) $('login').hidden = false; }
+}
+// the popup stores the token, the main window notices and carries on
+window.addEventListener('storage', e => { if (e.key === 'maldates_token' && e.newValue) start(); });
+window.onload = async () => {
+  const code = new URLSearchParams(location.search).get('code');
+  const isPopup = window.name === POPUP_NAME || !!window.opener;
+  if (code && localStorage.getItem('maldates_pending')){
+    try { await exchange(code, isPopup); } catch (e){ showError(e.message); }
+    if (isPopup) return;
+  }
+  start();
+};
+</script>
+</body>
+</html>
