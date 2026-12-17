@@ -125,8 +125,8 @@ input[type=checkbox] { accent-color: #ccc; margin: 0; }
             <a id="editLink" target="_blank" rel="noopener">Edit on MAL</a>
           </div>
           <div class="label">Edit history</div>
-          <iframe id="hist" title="Edit history"></iframe>
-          <div class="hint">Blank or asking you to log in? <a id="histLink" target="_blank" rel="noopener">Open in a new tab</a>.</div>
+          <iframe id="hist" title="Edit history" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+          <div class="hint"><span id="histMsg"></span> <a id="histLink" target="_blank" rel="noopener">Open in a new tab</a></div>
         </div>
       </div>
     </div>
@@ -138,7 +138,7 @@ input[type=checkbox] { accent-color: #ccc; margin: 0; }
 <script>
 /* ---- Configuration (reused from MangaBaka-MAL-Sync) ---- */
 const CFG = {
-  CLIENT_ID: '0215e31eaae6102832d07d44430bbf79',
+  CLIENT_ID: 'b8dd7bad6b617b069d311f9efcd3b103',
   PROXY: 'https://mal-mb-cors.spinoyllau-cloudflare.workers.dev/?url=',
   HISTORY_URL: {
     anime: 'https://myanimelist.net/ajaxtb.php?keepThis=true&detailedaid={id}',
@@ -300,13 +300,43 @@ const okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : '';
 const currentEntry = () => state.sel && (state.data[state.sel.type] || []).find(e => e.node.id === state.sel.id);
 const setMsg = m => { $('saveMsg').textContent = m; };
 
+/* ---- Edit history via the helper userscript ---- */
+const pendingReq = new Map(); let reqSeq = 0, histToken = 0;
+window.addEventListener('message', e => {
+  if (e.origin !== location.origin) return;
+  const m = e.data;
+  if (!m || m.type !== 'mal-history-response') return;
+  const p = pendingReq.get(m.reqId); if (!p) return;
+  pendingReq.delete(m.reqId); clearTimeout(p.timer); p.resolve(m);
+});
+function helperFetch(url){
+  return new Promise(resolve => {
+    const reqId = ++reqSeq;
+    const timer = setTimeout(() => { pendingReq.delete(reqId); resolve({ missing:true }); }, 2500);
+    pendingReq.set(reqId, { resolve, timer });
+    window.postMessage({ type:'mal-history-request', reqId, url }, location.origin);
+  });
+}
+const wrapHistory = h => '<base href="https://myanimelist.net/" target="_blank"><style>body{font:13px/1.4 "Segoe UI",sans-serif;margin:8px;color:#000;background:#fff}</style>' + h.replace(/<script[\s\S]*?<\/script>/gi, '');
+async function loadHistory(url){
+  const f = $('hist'), msg = $('histMsg'), token = ++histToken;
+  $('histLink').href = url; f.srcdoc = ''; msg.textContent = 'Loading history…';
+  const r = await helperFetch(url);
+  if (token !== histToken) return;
+  if (r.missing) msg.textContent = 'History needs the helper userscript (see the README), or open it in a new tab.';
+  else if (r.error) msg.textContent = r.error;
+  else if (/\/login/.test(r.finalUrl || '')) msg.textContent = 'Log in to MyAnimeList in this browser to see history.';
+  else if (r.status !== 200) msg.textContent = 'MAL returned status ' + r.status + '.';
+  else { f.srcdoc = wrapHistory(r.html); msg.textContent = ''; }
+}
+
 function openEntry(e){
   state.sel = { type: state.type, id: e.node.id };
-  fillEditor(e, true);
+  fillEditor(e);
   renderList();
 }
 
-function fillEditor(e, loadHist){
+function fillEditor(e){
   const t = state.sel.type, l = e.list_status, id = e.node.id;
   $('detailEmpty').hidden = true; $('editor').hidden = false;
   $('dTitle').textContent = e.node.title; $('dTitle').href = `https://myanimelist.net/${t}/${id}`;
@@ -330,12 +360,7 @@ function fillEditor(e, loadHist){
   $('fVolWrap').hidden = t === 'anime';
   setMsg('');
 
-  if (loadHist){
-    const url = CFG.HISTORY_URL[t].replace('{id}', id);
-    $('hist').src = url; $('histLink').href = url;
-  } else {
-    $('hist').src = $('hist').src; // reload so the new change shows up
-  }
+  loadHistory(CFG.HISTORY_URL[t].replace('{id}', id));
 }
 
 $('saveBtn').onclick = async () => {
@@ -356,7 +381,7 @@ $('saveBtn').onclick = async () => {
     Object.assign(e.list_status, upd);
     if (body.has('start_date')) e.list_status.start_date = body.get('start_date');
     if (body.has('finish_date')) e.list_status.finish_date = body.get('finish_date');
-    fillEditor(e, false); renderList(); setMsg('Saved.');
+    fillEditor(e); renderList(); setMsg('Saved.');
   } catch (err){ setMsg('Not saved: ' + err.message); }
   finally { $('saveBtn').disabled = false; }
 };
@@ -370,7 +395,7 @@ async function load(type){
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
   state.type = b.dataset.type; state.sel = null;
   document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
-  $('editor').hidden = true; $('detailEmpty').hidden = false; $('hist').src = 'about:blank';
+  $('editor').hidden = true; $('detailEmpty').hidden = false; histToken++; $('hist').srcdoc = ''; $('histMsg').textContent = '';
   buildStatusBox();
   try { await load(state.type); } catch (e){ showError(e.message); }
 });
