@@ -369,6 +369,10 @@ function applyHistoryTheme(){
   }
   style.textContent = historyThemeCss();
 }
+function formatISOToDMY(iso){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
 function dateToISO(raw){
   let m = raw.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
   if(m){ const y=+m[1], mo=+m[2], d=+m[3]; if(mo>=1&&mo<=12&&d>=1&&d<=31)return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
@@ -388,7 +392,7 @@ function wireHistoryDates(){
     const matches=[...txt.matchAll(/\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})\b/gi)];
     if(!matches.length) return;
     const iso=dateToISO(matches[0][0]); if(!iso || seen.has(iso)) return; seen.add(iso);
-    const btn=doc.createElement('button'); btn.type='button'; btn.className='mal-date-pick'; btn.textContent='Use '+matches[0][0]; btn.title='Set a missing start or finish date';
+    const btn=doc.createElement('button'); btn.type='button'; btn.className='mal-date-pick'; btn.textContent='Use '+formatISOToDMY(iso); btn.title='Set a missing start or finish date';
     btn.addEventListener('click',()=>{
       const start=$('fStart'), end=$('fEnd');
       let target='';
