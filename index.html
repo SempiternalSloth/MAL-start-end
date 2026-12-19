@@ -54,7 +54,10 @@ input[type=checkbox] { accent-color: #ccc; margin: 0; }
 .form label > :last-child { margin-top: 4px; display: block; }
 .actions { display: flex; align-items: center; gap: 14px; font-size: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 #saveMsg { color: #ddd; }
-#hist { width: 100%; height: 400px; border: 1px solid #444; background: #fff; display: block; }
+#hist { width: 100%; height: 400px; border: 1px solid #444; background: #17191d; display: block; }
+    .history-tools { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:8px 0; font-size:12px; }
+    .history-tools button { padding:5px 9px; font-size:12px; }
+    .history-tools a { color:#aaa; }
 .hint { font-size: 12px; color: #999; margin-top: 4px; }
 
 .note { font-size: 12px; color: #999; margin: 16px 0 0; }
@@ -125,8 +128,12 @@ input[type=checkbox] { accent-color: #ccc; margin: 0; }
             <a id="editLink" target="_blank" rel="noopener">Edit on MAL</a>
           </div>
           <div class="label">Edit history</div>
-          <iframe id="hist" title="Edit history" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
-          <div class="hint"><span id="histMsg"></span> <a id="histLink" target="_blank" rel="noopener">Open in a new tab</a></div>
+          <div class="history-tools">
+            <button type="button" id="histThemeBtn" aria-pressed="true">History: dark</button>
+            <span class="hint">Click a date in the history to use it for a missing date.</span>
+          </div>
+          <iframe id="hist" title="Edit history" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+          <div class="hint"><span id="histMsg"></span> <a id="histLink" target="_blank" rel="noopener">Open in a new tab</a> · <a id="helperLink" href="mal-history-helper.user.js" target="_blank" rel="noopener">Userscript source (plain text)</a></div>
         </div>
       </div>
     </div>
@@ -152,7 +159,7 @@ const STATUSES = {
   anime: [['watching','Watching'],['completed','Completed'],['on_hold','On hold'],['dropped','Dropped'],['plan_to_watch','Plan to watch']],
   manga: [['reading','Reading'],['completed','Completed'],['on_hold','On hold'],['dropped','Dropped'],['plan_to_read','Plan to read']]
 };
-const DEFAULT_OFF = new Set(['plan_to_watch','plan_to_read']);
+const DEFAULT_OFF = new Set(['watching','reading','plan_to_watch','plan_to_read']);
 const $ = id => document.getElementById(id);
 const state = { type:'anime', user:'', data:{}, checked:{anime:new Set(), manga:new Set()}, sel:null };
 for (const t of ['anime','manga']) STATUSES[t].forEach(([k]) => { if (!DEFAULT_OFF.has(k)) state.checked[t].add(k); });
@@ -302,6 +309,9 @@ const setMsg = m => { $('saveMsg').textContent = m; };
 
 /* ---- Edit history via the helper userscript ---- */
 const pendingReq = new Map(); let reqSeq = 0, histToken = 0;
+const historyCache = new Map();
+let currentHistoryHtml = '';
+let historyDark = localStorage.getItem('maldates_history_theme') !== 'light';
 window.addEventListener('message', e => {
   if (e.origin !== location.origin) return;
   const m = e.data;
@@ -312,23 +322,64 @@ window.addEventListener('message', e => {
 function helperFetch(url){
   return new Promise(resolve => {
     const reqId = ++reqSeq;
-    const timer = setTimeout(() => { pendingReq.delete(reqId); resolve({ missing:true }); }, 2500);
+    const timer = setTimeout(() => { pendingReq.delete(reqId); resolve({ missing:true }); }, 18000);
     pendingReq.set(reqId, { resolve, timer });
     window.postMessage({ type:'mal-history-request', reqId, url }, location.origin);
   });
 }
-const wrapHistory = h => '<base href="https://myanimelist.net/" target="_blank"><style>body{font:13px/1.4 "Segoe UI",sans-serif;margin:8px;color:#000;background:#fff}</style>' + h.replace(/<script[\s\S]*?<\/script>/gi, '');
+function wrapHistory(h){
+  const theme = historyDark
+    ? 'body{color:#ddd!important;background:#17191d!important} a{color:#9dbcf5!important} .spaceit_pad{border-color:#343943!important} '
+    : 'body{color:#222!important;background:#fff!important} a{color:#2457a6!important} ';
+  return '<base href="https://myanimelist.net/" target="_blank"><style>body{font:13px/1.45 "Segoe UI",sans-serif;margin:8px;padding:0;'+theme+'} .mal-date-pick{display:inline-block;margin-left:5px;padding:1px 5px;border:1px solid #888;border-radius:3px;background:transparent;color:inherit;font:11px sans-serif;cursor:pointer}.mal-date-pick:hover{background:#5674a8;color:white}</style>' + h.replace(/<script[\s\S]*?<\/script>/gi, '');
+}
+function dateToISO(raw){
+  let m = raw.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  if(m){ const y=+m[1], mo=+m[2], d=+m[3]; if(mo>=1&&mo<=12&&d>=1&&d<=31)return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
+  m = raw.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
+  if(m){ const mo=+m[1], d=+m[2], y=+m[3]; if(mo>=1&&mo<=12&&d>=1&&d<=31)return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
+  const parsed = Date.parse(raw); if(!Number.isNaN(parsed)){ const d=new Date(parsed); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+  return '';
+}
+function wireHistoryDates(){
+  const doc=$('hist').contentDocument; if(!doc || !doc.body) return;
+  const candidates=doc.querySelectorAll('.spaceit_pad, tr, li, .history, .history-entry');
+  const rows=candidates.length ? candidates : [doc.body];
+  const seen=new Set();
+  rows.forEach(row=>{
+    if(row.dataset.malDateWired) return;
+    const txt=row.textContent || '';
+    const matches=[...txt.matchAll(/\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})\b/gi)];
+    if(!matches.length) return;
+    const iso=dateToISO(matches[0][0]); if(!iso || seen.has(iso)) return; seen.add(iso);
+    const btn=doc.createElement('button'); btn.type='button'; btn.className='mal-date-pick'; btn.textContent='Use '+matches[0][0]; btn.title='Set a missing start or finish date';
+    btn.addEventListener('click',()=>{
+      const start=$('fStart'), end=$('fEnd');
+      let target='';
+      if(!start.value && !end.value) target=confirm('Put '+iso+' in the START date? Choose Cancel to put it in the FINISH date.') ? 'start' : 'end';
+      else if(!start.value) target='start'; else if(!end.value) target='end';
+      else { alert('Both dates are already filled in. Clear one in the date fields first if you want to replace it.'); return; }
+      if(target==='start') start.value=iso; else if(target==='end') end.value=iso; else return;
+      setMsg((target==='start'?'Start':'Finish')+' date filled from history. Click Save entry to apply it.');
+    });
+    row.appendChild(btn); row.dataset.malDateWired='1';
+  });
+}
 async function loadHistory(url){
   const f = $('hist'), msg = $('histMsg'), token = ++histToken;
-  $('histLink').href = url; f.srcdoc = ''; msg.textContent = 'Loading history…';
-  const r = await helperFetch(url);
+  $('histLink').href = url; f.onload = null; f.srcdoc = ''; msg.textContent = 'Loading history…';
+  let r = historyCache.get(url);
+  if(!r){ r = await helperFetch(url); if(!r.missing && !r.error) historyCache.set(url,r); }
   if (token !== histToken) return;
-  if (r.missing) msg.textContent = 'History needs the helper userscript (see the README), or open it in a new tab.';
+  if (r.missing) msg.textContent = 'History helper not detected or timed out. Install the userscript linked here, then select the entry again.';
   else if (r.error) msg.textContent = r.error;
   else if (/\/login/.test(r.finalUrl || '')) msg.textContent = 'Log in to MyAnimeList in this browser to see history.';
   else if (r.status !== 200) msg.textContent = 'MAL returned status ' + r.status + '.';
-  else { f.srcdoc = wrapHistory(r.html); msg.textContent = ''; }
+  else { currentHistoryHtml = r.html; f.onload = () => wireHistoryDates(); f.srcdoc = wrapHistory(r.html); msg.textContent = ''; }
 }
+
+$('histThemeBtn').onclick = () => { historyDark=!historyDark; localStorage.setItem('maldates_history_theme',historyDark?'dark':'light'); $('histThemeBtn').textContent='History: '+(historyDark?'dark':'light'); const f=$('hist'); if(f.srcdoc) { const doc=f.contentDocument; if(doc){ const style=doc.querySelector('style'); if(style) { f.srcdoc=wrapHistory(currentHistoryHtml || doc.body.innerHTML); f.onload=()=>wireHistoryDates(); } } } };
+$('histThemeBtn').textContent='History: '+(historyDark?'dark':'light');
 
 function openEntry(e){
   state.sel = { type: state.type, id: e.node.id };
