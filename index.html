@@ -328,10 +328,36 @@ function helperFetch(url){
   });
 }
 function wrapHistory(h){
-  const theme = historyDark
-    ? 'body{color:#ddd!important;background:#17191d!important} a{color:#9dbcf5!important} .spaceit_pad{border-color:#343943!important} '
-    : 'body{color:#222!important;background:#fff!important} a{color:#2457a6!important} ';
-  return '<base href="https://myanimelist.net/" target="_blank"><style>body{font:13px/1.45 "Segoe UI",sans-serif;margin:8px;padding:0;'+theme+'} .mal-date-pick{display:inline-block;margin-left:5px;padding:1px 5px;border:1px solid #888;border-radius:3px;background:transparent;color:inherit;font:11px sans-serif;cursor:pointer}.mal-date-pick:hover{background:#5674a8;color:white}</style>' + h.replace(/<script[\s\S]*?<\/script>/gi, '');
+  // Keep MAL's original markup and styles; apply our theme after it loads.
+  return '<base href="https://myanimelist.net/" target="_blank">' +
+    h.replace(/<script[\s\S]*?<\/script>/gi, '');
+}
+function applyHistoryTheme(){
+  const doc = $('hist').contentDocument;
+  if(!doc) return;
+  let style = doc.getElementById('mal-start-end-theme');
+  if(!style){
+    style = doc.createElement('style');
+    style.id = 'mal-start-end-theme';
+    (doc.head || doc.documentElement).appendChild(style);
+  }
+  const dark = historyDark;
+  style.textContent = dark ? `
+    html, body { background:#17191d !important; color:#ddd !important; color-scheme:dark !important; }
+    body, body * { border-color:#343943 !important; }
+    a, a:visited { color:#9dbcf5 !important; }
+    table, tr, td, th, div, span, p, li { background-color:transparent !important; color:#ddd !important; }
+    input, button, select { background:#292d34 !important; color:#eee !important; border-color:#555 !important; }
+    .mal-date-pick { display:inline-block !important; margin-left:5px !important; padding:2px 6px !important; border:1px solid #777 !important; border-radius:3px !important; background:#292d34 !important; color:#eee !important; font:11px sans-serif !important; cursor:pointer !important; }
+    .mal-date-pick:hover { background:#49658f !important; }
+  ` : `
+    html, body { background:#fff !important; color:#222 !important; color-scheme:light !important; }
+    body, body * { border-color:#ddd !important; }
+    a, a:visited { color:#2457a6 !important; }
+    table, tr, td, th, div, span, p, li { color:#222 !important; }
+    .mal-date-pick { display:inline-block !important; margin-left:5px !important; padding:2px 6px !important; border:1px solid #888 !important; border-radius:3px !important; background:#f4f4f4 !important; color:#222 !important; font:11px sans-serif !important; cursor:pointer !important; }
+    .mal-date-pick:hover { background:#dce7f7 !important; }
+  `;
 }
 function dateToISO(raw){
   let m = raw.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
@@ -375,10 +401,20 @@ async function loadHistory(url){
   else if (r.error) msg.textContent = r.error;
   else if (/\/login/.test(r.finalUrl || '')) msg.textContent = 'Log in to MyAnimeList in this browser to see history.';
   else if (r.status !== 200) msg.textContent = 'MAL returned status ' + r.status + '.';
-  else { currentHistoryHtml = r.html; f.onload = () => wireHistoryDates(); f.srcdoc = wrapHistory(r.html); msg.textContent = ''; }
+  else {
+    currentHistoryHtml = r.html;
+    f.onload = () => { applyHistoryTheme(); wireHistoryDates(); };
+    f.srcdoc = wrapHistory(r.html);
+    msg.textContent = '';
+  }
 }
 
-$('histThemeBtn').onclick = () => { historyDark=!historyDark; localStorage.setItem('maldates_history_theme',historyDark?'dark':'light'); $('histThemeBtn').textContent='History: '+(historyDark?'dark':'light'); const f=$('hist'); if(f.srcdoc) { const doc=f.contentDocument; if(doc){ const style=doc.querySelector('style'); if(style) { f.srcdoc=wrapHistory(currentHistoryHtml || doc.body.innerHTML); f.onload=()=>wireHistoryDates(); } } } };
+$('histThemeBtn').onclick = () => {
+  historyDark = !historyDark;
+  localStorage.setItem('maldates_history_theme', historyDark ? 'dark' : 'light');
+  $('histThemeBtn').textContent = 'History: ' + (historyDark ? 'dark' : 'light');
+  applyHistoryTheme();
+};
 $('histThemeBtn').textContent='History: '+(historyDark?'dark':'light');
 
 function openEntry(e){
