@@ -327,22 +327,8 @@ function helperFetch(url){
     window.postMessage({ type:'mal-history-request', reqId, url }, location.origin);
   });
 }
-function wrapHistory(h){
-  // Keep MAL's original markup and styles; apply our theme after it loads.
-  return '<base href="https://myanimelist.net/" target="_blank">' +
-    h.replace(/<script[\s\S]*?<\/script>/gi, '');
-}
-function applyHistoryTheme(){
-  const doc = $('hist').contentDocument;
-  if(!doc) return;
-  let style = doc.getElementById('mal-start-end-theme');
-  if(!style){
-    style = doc.createElement('style');
-    style.id = 'mal-start-end-theme';
-    (doc.head || doc.documentElement).appendChild(style);
-  }
-  const dark = historyDark;
-  style.textContent = dark ? `
+function historyThemeCss(){
+  return historyDark ? `
     html, body { background:#17191d !important; color:#ddd !important; color-scheme:dark !important; }
     body, body * { border-color:#343943 !important; }
     a, a:visited { color:#9dbcf5 !important; }
@@ -358,6 +344,30 @@ function applyHistoryTheme(){
     .mal-date-pick { display:inline-block !important; margin-left:5px !important; padding:2px 6px !important; border:1px solid #888 !important; border-radius:3px !important; background:#f4f4f4 !important; color:#222 !important; font:11px sans-serif !important; cursor:pointer !important; }
     .mal-date-pick:hover { background:#dce7f7 !important; }
   `;
+}
+function wrapHistory(h){
+  // Put the selected theme into the document before its first paint. The iframe
+  // remains hidden until load, but this also prevents a white intermediate frame.
+  const base = '<base href="https://myanimelist.net/" target="_blank">';
+  const theme = '<style id="mal-start-end-theme">' + historyThemeCss() + '</style>';
+  let html = h.replace(/<script[\s\S]*?<\/script>/gi, '');
+  if (/<head[^>]*>/i.test(html)) {
+    html = html.replace(/<head([^>]*)>/i, match => match + base + theme);
+  } else {
+    html = base + theme + html;
+  }
+  return html;
+}
+function applyHistoryTheme(){
+  const doc = $('hist').contentDocument;
+  if(!doc) return;
+  let style = doc.getElementById('mal-start-end-theme');
+  if(!style){
+    style = doc.createElement('style');
+    style.id = 'mal-start-end-theme';
+    (doc.head || doc.documentElement).appendChild(style);
+  }
+  style.textContent = historyThemeCss();
 }
 function dateToISO(raw){
   let m = raw.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
@@ -393,7 +403,7 @@ function wireHistoryDates(){
 }
 async function loadHistory(url){
   const f = $('hist'), msg = $('histMsg'), token = ++histToken;
-  $('histLink').href = url; f.onload = null; f.srcdoc = ''; msg.textContent = 'Loading history…';
+  $('histLink').href = url; f.onload = null; f.style.visibility = 'hidden'; f.style.background = historyDark ? '#17191d' : '#fff'; f.srcdoc = ''; msg.textContent = 'Loading history…';
   let r = historyCache.get(url);
   if(!r){ r = await helperFetch(url); if(!r.missing && !r.error) historyCache.set(url,r); }
   if (token !== histToken) return;
@@ -403,7 +413,14 @@ async function loadHistory(url){
   else if (r.status !== 200) msg.textContent = 'MAL returned status ' + r.status + '.';
   else {
     currentHistoryHtml = r.html;
-    f.onload = () => { applyHistoryTheme(); wireHistoryDates(); };
+    f.onload = () => {
+      if (token !== histToken) return;
+      // Keep the iframe concealed while MAL's remote stylesheets load. Apply our
+      // selected theme and date controls before revealing it to prevent a flash.
+      applyHistoryTheme();
+      wireHistoryDates();
+      f.style.visibility = 'visible';
+    };
     f.srcdoc = wrapHistory(r.html);
     msg.textContent = '';
   }
@@ -482,7 +499,7 @@ async function load(type){
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = async () => {
   state.type = b.dataset.type; state.sel = null;
   document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
-  $('editor').hidden = true; $('detailEmpty').hidden = false; histToken++; $('hist').srcdoc = ''; $('histMsg').textContent = '';
+  $('editor').hidden = true; $('detailEmpty').hidden = false; histToken++; $('hist').style.visibility = 'hidden'; $('hist').srcdoc = ''; $('histMsg').textContent = '';
   buildStatusBox();
   try { await load(state.type); } catch (e){ showError(e.message); }
 });
